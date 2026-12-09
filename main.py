@@ -18,7 +18,7 @@ from db import (
     get_all_votes,
     get_next_task_for_annotator,
     init_db,
-    insert_task,
+    insert_tasks,
     insert_vote,
 )
 from generator import generate_answer_pair, is_mock_mode
@@ -125,7 +125,7 @@ async def upload_csv(file: UploadFile = File(...)) -> dict[str, Any]:
             detail="CSV contains no data rows.",
         )
 
-    created_ids: list[int] = []
+    generated_tasks: list[tuple[str, str, str, int, str | None]] = []
     for prompt, is_gold, gold_answer in parsed_rows:
         try:
             answer_a, answer_b = generate_answer_pair(prompt)
@@ -134,15 +134,9 @@ async def upload_csv(file: UploadFile = File(...)) -> dict[str, Any]:
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail=f"Answer generation failed: {exc}",
             ) from exc
+        generated_tasks.append((prompt, answer_a, answer_b, is_gold, gold_answer))
 
-        task_id = insert_task(
-            prompt=prompt,
-            answer_a=answer_a,
-            answer_b=answer_b,
-            is_gold=is_gold,
-            gold_answer=gold_answer,
-        )
-        created_ids.append(task_id)
+    created_ids = insert_tasks(generated_tasks)
 
     return {
         "created_count": len(created_ids),

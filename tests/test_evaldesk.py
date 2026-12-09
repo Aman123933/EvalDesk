@@ -15,8 +15,9 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from db import init_db, insert_task  # noqa: E402
+from db import get_all_tasks, init_db, insert_task  # noqa: E402
 from generator import _call_gemini_with_retry, generate_answer_pair  # noqa: E402
+import main as main_module  # noqa: E402
 from main import app  # noqa: E402
 
 
@@ -359,3 +360,27 @@ def test_gemini_429_retries_once_without_network() -> None:
     )
     assert result == "Concise mocked Gemini response."
     assert mock_client.models.generate_content.call_count == 2
+
+
+def test_upload_saves_nothing_if_generation_fails(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """If answer generation fails on a later row, no tasks from the CSV are saved."""
+    calls = 0
+
+    def fake_generate(prompt: str) -> tuple[str, str]:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("Simulated Gemini outage")
+        return ("Ans A", "Ans B")
+
+    monkeypatch.setattr(main_module, "generate_answer_pair", fake_generate)
+
+    csv_text = "prompt,is_gold,gold_answer\nFirst prompt,0,\nSecond prompt,0,\n"
+    response = client.post(
+        "/upload",
+        files={"file": ("tasks.csv", csv_text.encode("utf-8"), "text/csv")},
+    )
+    assert response.status_code == 502
+    assert get_all_tasks() == []

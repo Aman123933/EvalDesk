@@ -62,6 +62,16 @@ def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _validate_task_fields(is_gold: int, gold_answer: str | None) -> None:
+    """Validate gold task flags before inserting into SQLite."""
+    if is_gold not in (0, 1):
+        raise ValueError("is_gold must be 0 or 1")
+    if gold_answer is not None and gold_answer not in ("A", "B"):
+        raise ValueError("gold_answer must be 'A', 'B', or None")
+    if is_gold == 1 and gold_answer not in ("A", "B"):
+        raise ValueError("Gold tasks must specify gold_answer as 'A' or 'B'")
+
+
 def insert_task(
     prompt: str,
     answer_a: str,
@@ -71,25 +81,36 @@ def insert_task(
     db_path: str | None = None,
 ) -> int:
     """Insert a new evaluation task and return its generated row ID."""
-    if is_gold not in (0, 1):
-        raise ValueError("is_gold must be 0 or 1")
-    if gold_answer is not None and gold_answer not in ("A", "B"):
-        raise ValueError("gold_answer must be 'A', 'B', or None")
-    if is_gold == 1 and gold_answer not in ("A", "B"):
-        raise ValueError("Gold tasks must specify gold_answer as 'A' or 'B'")
+    _validate_task_fields(is_gold, gold_answer)
+    return insert_tasks(
+        [(prompt, answer_a, answer_b, is_gold, gold_answer)],
+        db_path=db_path,
+    )[0]
 
+
+def insert_tasks(
+    rows: list[tuple[str, str, str, int, str | None]],
+    db_path: str | None = None,
+) -> list[int]:
+    """Insert multiple evaluation tasks in a single transaction and return their IDs."""
+    for _prompt, _answer_a, _answer_b, is_gold, gold_answer in rows:
+        _validate_task_fields(is_gold, gold_answer)
+
+    now = _utc_now_iso()
+    created_ids: list[int] = []
     with closing(get_connection(db_path)) as conn, conn:
-        cursor = conn.execute(
-            """
-            INSERT INTO tasks (prompt, answer_a, answer_b, is_gold, gold_answer, created_at)
-            VALUES (?, ?, ?, ?, ?, ?);
-            """,
-            (prompt, answer_a, answer_b, is_gold, gold_answer, _utc_now_iso()),
-        )
-        conn.commit()
-        if cursor.lastrowid is None:
-            raise RuntimeError("Failed to retrieve inserted task ID")
-        return int(cursor.lastrowid)
+        for prompt, answer_a, answer_b, is_gold, gold_answer in rows:
+            cursor = conn.execute(
+                """
+                INSERT INTO tasks (prompt, answer_a, answer_b, is_gold, gold_answer, created_at)
+                VALUES (?, ?, ?, ?, ?, ?);
+                """,
+                (prompt, answer_a, answer_b, is_gold, gold_answer, now),
+            )
+            if cursor.lastrowid is None:
+                raise RuntimeError("Failed to retrieve inserted task ID")
+            created_ids.append(int(cursor.lastrowid))
+    return created_ids
 
 
 def get_next_task_for_annotator(
