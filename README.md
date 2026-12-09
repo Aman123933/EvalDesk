@@ -15,7 +15,6 @@ EvalDesk Lite is a minimal, easy-to-read human-evaluation tool for comparing pai
 1. **Create and activate a virtual environment (optional but recommended):**
 
    ```bash
-   cd evaldesk_lite
    python -m venv .venv
    # Windows PowerShell:
    .venv\Scripts\Activate.ps1
