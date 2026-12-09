@@ -26,22 +26,27 @@ def compute_stats(
 
     for vote in votes:
         pref = vote["preference"]
-        if pref == "A":
-            a_wins += 1
-        elif pref == "B":
-            b_wins += 1
-        elif pref == "tie":
-            ties += 1
+        task = tasks_by_id.get(vote["task_id"])
+        is_gold = bool(task and task["is_gold"] == 1)
 
         annotator = vote["annotator"]
         votes_by_annotator[annotator].append(vote)
-        annotator_task_prefs[annotator][vote["task_id"]] = pref
+
+        if not is_gold:
+            if pref == "A":
+                a_wins += 1
+            elif pref == "B":
+                b_wins += 1
+            elif pref == "tie":
+                ties += 1
+            annotator_task_prefs[annotator][vote["task_id"]] = pref
 
     total_votes = len(votes)
+    non_gold_votes = a_wins + b_wins + ties
     decisive_votes = a_wins + b_wins
     a_win_rate_pct = round((a_wins / decisive_votes) * 100, 1) if decisive_votes else 0.0
     b_win_rate_pct = round((b_wins / decisive_votes) * 100, 1) if decisive_votes else 0.0
-    tie_rate_pct = round((ties / total_votes) * 100, 1) if total_votes else 0.0
+    tie_rate_pct = round((ties / non_gold_votes) * 100, 1) if non_gold_votes else 0.0
 
     annotator_stats: list[dict[str, Any]] = []
     for annotator in sorted(votes_by_annotator.keys()):

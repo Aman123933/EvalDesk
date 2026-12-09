@@ -215,12 +215,12 @@ def test_stats_win_rate_and_gold_accuracy_on_known_data(client: TestClient) -> N
     g2 = insert_task("Gold 2", "A2", "B2", is_gold=1, gold_answer="B")
     reg = insert_task("Regular 1", "A3", "B3", is_gold=0, gold_answer=None)
 
-    # Alice: 2/2 gold correct; total votes: A, B, A -> 2 A, 1 B
+    # Alice: 2/2 gold correct; non-gold vote: A
     client.post("/vote", json={"annotator": "alice", "task_id": g1, "preference": "A", "rubric_score": 5, "seconds_spent": 4.0})
     client.post("/vote", json={"annotator": "alice", "task_id": g2, "preference": "B", "rubric_score": 4, "seconds_spent": 5.0})
     client.post("/vote", json={"annotator": "alice", "task_id": reg, "preference": "A", "rubric_score": 4, "seconds_spent": 6.0})
 
-    # Bob: 1/2 gold correct; votes: B (wrong on g1), B (right on g2), tie on reg
+    # Bob: 1/2 gold correct; non-gold vote: tie
     client.post("/vote", json={"annotator": "bob", "task_id": g1, "preference": "B", "rubric_score": 3, "seconds_spent": 4.0})
     client.post("/vote", json={"annotator": "bob", "task_id": g2, "preference": "B", "rubric_score": 4, "seconds_spent": 4.0})
     client.post("/vote", json={"annotator": "bob", "task_id": reg, "preference": "tie", "rubric_score": 3, "seconds_spent": 4.0})
@@ -228,11 +228,12 @@ def test_stats_win_rate_and_gold_accuracy_on_known_data(client: TestClient) -> N
     stats = client.get("/stats").json()
     overall = stats["overall"]
     assert overall["total_votes"] == 6
-    assert overall["a_wins"] == 2
-    assert overall["b_wins"] == 3
+    assert overall["a_wins"] == 1
+    assert overall["b_wins"] == 0
     assert overall["ties"] == 1
-    assert overall["a_win_rate_pct"] == 40.0
-    assert overall["b_win_rate_pct"] == 60.0
+    assert overall["a_win_rate_pct"] == 100.0
+    assert overall["b_win_rate_pct"] == 0.0
+    assert overall["tie_rate_pct"] == 50.0
 
     by_ann = {a["annotator"]: a for a in stats["annotators"]}
     assert by_ann["alice"]["votes_count"] == 3
@@ -263,13 +264,18 @@ def test_stats_too_fast_flag(client: TestClient) -> None:
 
 
 def test_stats_agreement_calculation_on_known_data(client: TestClient) -> None:
-    """Pairwise agreement measures percent agreement only across shared tasks."""
+    """Pairwise agreement measures percent agreement only across shared non-gold tasks."""
+    g1 = insert_task("Shared gold", "GA", "GB", is_gold=1, gold_answer="A")
     t1 = insert_task("Shared 1", "A1", "B1")
     t2 = insert_task("Shared 2", "A2", "B2")
     t3 = insert_task("Shared 3", "A3", "B3")
     t4 = insert_task("Alice only", "A4", "B4")
 
-    # Alice & Bob share t1, t2, t3: agree on t1 (A) and t3 (tie), disagree on t2 -> 2/3 = 66.7%
+    # Both agree on g1, but gold tasks must be excluded from pairwise agreement
+    client.post("/vote", json={"annotator": "alice", "task_id": g1, "preference": "A", "rubric_score": 5, "seconds_spent": 4.0})
+    client.post("/vote", json={"annotator": "bob", "task_id": g1, "preference": "A", "rubric_score": 5, "seconds_spent": 4.0})
+
+    # Alice & Bob share non-gold t1, t2, t3: agree on t1 (A) and t3 (tie), disagree on t2 -> 2/3 = 66.7%
     client.post("/vote", json={"annotator": "alice", "task_id": t1, "preference": "A", "rubric_score": 4, "seconds_spent": 4.0})
     client.post("/vote", json={"annotator": "alice", "task_id": t2, "preference": "A", "rubric_score": 4, "seconds_spent": 4.0})
     client.post("/vote", json={"annotator": "alice", "task_id": t3, "preference": "tie", "rubric_score": 4, "seconds_spent": 4.0})
