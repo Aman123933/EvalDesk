@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+from contextlib import closing
 from datetime import datetime, timezone
 from typing import Any
 
@@ -24,7 +25,7 @@ def get_connection(db_path: str | None = None) -> sqlite3.Connection:
 
 def init_db(db_path: str | None = None) -> None:
     """Create the tasks and votes tables if they do not already exist."""
-    with get_connection(db_path) as conn:
+    with closing(get_connection(db_path)) as conn, conn:
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS tasks (
@@ -77,7 +78,7 @@ def insert_task(
     if is_gold == 1 and gold_answer not in ("A", "B"):
         raise ValueError("Gold tasks must specify gold_answer as 'A' or 'B'")
 
-    with get_connection(db_path) as conn:
+    with closing(get_connection(db_path)) as conn, conn:
         cursor = conn.execute(
             """
             INSERT INTO tasks (prompt, answer_a, answer_b, is_gold, gold_answer, created_at)
@@ -100,7 +101,7 @@ def get_next_task_for_annotator(
     if not clean_name:
         raise ValueError("annotator name must not be empty")
 
-    with get_connection(db_path) as conn:
+    with closing(get_connection(db_path)) as conn, conn:
         row = conn.execute(
             """
             SELECT t.id, t.prompt, t.answer_a, t.answer_b, t.created_at
@@ -130,7 +131,7 @@ def get_next_task_for_annotator(
 
 def task_exists(task_id: int, db_path: str | None = None) -> bool:
     """Return True if a task with the given ID exists in the database."""
-    with get_connection(db_path) as conn:
+    with closing(get_connection(db_path)) as conn, conn:
         row = conn.execute(
             "SELECT 1 FROM tasks WHERE id = ? LIMIT 1;",
             (task_id,),
@@ -160,7 +161,7 @@ def insert_vote(
     if not task_exists(task_id, db_path=db_path):
         raise LookupError(f"Task {task_id} does not exist")
 
-    with get_connection(db_path) as conn:
+    with closing(get_connection(db_path)) as conn, conn:
         try:
             cursor = conn.execute(
                 """
@@ -189,7 +190,7 @@ def insert_vote(
 
 def get_all_tasks(db_path: str | None = None) -> list[dict[str, Any]]:
     """Return all task rows ordered by ID."""
-    with get_connection(db_path) as conn:
+    with closing(get_connection(db_path)) as conn, conn:
         rows = conn.execute(
             """
             SELECT id, prompt, answer_a, answer_b, is_gold, gold_answer, created_at
@@ -202,7 +203,7 @@ def get_all_tasks(db_path: str | None = None) -> list[dict[str, Any]]:
 
 def get_all_votes(db_path: str | None = None) -> list[dict[str, Any]]:
     """Return all vote rows ordered by ID."""
-    with get_connection(db_path) as conn:
+    with closing(get_connection(db_path)) as conn, conn:
         rows = conn.execute(
             """
             SELECT id, task_id, annotator, preference, rubric_score, seconds_spent, created_at
