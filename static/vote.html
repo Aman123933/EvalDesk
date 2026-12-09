@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EvalDesk Lite - Evaluate Answers</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; max-width: 960px; margin: 24px auto; padding: 0 16px; color: #1f2937; background: #f9fafb; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 1px solid #e5e7eb; padding-bottom: 12px; }
+    nav a { margin-left: 14px; color: #2563eb; text-decoration: none; font-weight: 500; }
+    nav a:hover { text-decoration: underline; }
+    .card { background: #ffffff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+    .row { display: flex; gap: 16px; flex-wrap: wrap; }
+    .col { flex: 1 1 320px; background: #f3f4f6; border-radius: 6px; padding: 14px; white-space: pre-wrap; }
+    .col h3 { margin-top: 0; font-size: 1rem; color: #111827; }
+    label { font-weight: 600; display: inline-block; margin-right: 10px; }
+    input[type="text"], select { padding: 7px 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 0.95rem; }
+    button { padding: 8px 14px; border: none; border-radius: 6px; background: #2563eb; color: #ffffff; font-weight: 600; cursor: pointer; }
+    button:hover { background: #1d4ed8; }
+    button:disabled { background: #9ca3af; cursor: not-allowed; }
+    .timer { font-family: monospace; font-size: 1rem; background: #eef2ff; color: #1e40af; padding: 4px 10px; border-radius: 999px; }
+    .status { margin-top: 10px; font-size: 0.95rem; }
+    .error { color: #b91c1c; }
+    .success { color: #047857; }
+    .hidden { display: none; }
+    .controls { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; margin-top: 14px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1 style="margin: 0; font-size: 1.4rem;">EvalDesk Lite</h1>
+    <nav>
+      <a href="/">Vote</a>
+      <a href="/stats">Stats</a>
+      <a href="/export" download="evaldesk_export.jsonl">Export JSONL</a>
+    </nav>
+  </header>
+
+  <section class="card">
+    <div class="controls" style="margin-top: 0;">
+      <div>
+        <label for="annotatorInput">Annotator:</label>
+        <input id="annotatorInput" type="text" placeholder="e.g. alice" />
+      </div>
+      <button id="loadTaskBtn" type="button">Load Next Task</button>
+      <span id="timerDisplay" class="timer">Time: 0.0s</span>
+    </div>
+    <p id="taskStatus" class="status"></p>
+  </section>
+
+  <section id="taskCard" class="card hidden">
+    <div style="margin-bottom: 12px;">
+      <strong id="taskTitle">Task</strong>
+      <p id="promptText" style="margin: 6px 0 0; font-size: 1.05rem; white-space: pre-wrap;"></p>
+    </div>
+
+    <div class="row">
+      <div class="col">
+        <h3>Answer A</h3>
+        <div id="answerAText"></div>
+      </div>
+      <div class="col">
+        <h3>Answer B</h3>
+        <div id="answerBText"></div>
+      </div>
+    </div>
+
+    <form id="voteForm" class="controls">
+      <div>
+        <label for="preferenceSelect">Preference:</label>
+        <select id="preferenceSelect" required>
+          <option value="">-- Choose --</option>
+          <option value="A">Answer A</option>
+          <option value="B">Answer B</option>
+          <option value="tie">Tie</option>
+        </select>
+      </div>
+
+      <div>
+        <label for="rubricSelect">Rubric Score (1-5):</label>
+        <select id="rubricSelect" required>
+          <option value="">-- Score --</option>
+          <option value="1">1 - Poor</option>
+          <option value="2">2 - Fair</option>
+          <option value="3">3 - Okay</option>
+          <option value="4">4 - Good</option>
+          <option value="5">5 - Excellent</option>
+        </select>
+      </div>
+
+      <button id="submitVoteBtn" type="submit">Submit Vote</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2 style="margin-top: 0; font-size: 1.1rem;">Upload Tasks CSV</h2>
+    <p style="margin: 4px 0 10px; font-size: 0.9rem; color: #4b5563;">
+      Columns required: <code>prompt,is_gold,gold_answer</code>
+    </p>
+    <form id="uploadForm" class="controls" style="margin-top: 0;">
+      <input id="csvFileInput" type="file" accept=".csv,text/csv" required />
+      <button id="uploadBtn" type="submit">Upload &amp; Generate Answers</button>
+    </form>
+    <p id="uploadStatus" class="status"></p>
+  </section>
+
+  <script>
+    const annotatorInput = document.getElementById("annotatorInput");
+    const loadTaskBtn = document.getElementById("loadTaskBtn");
+    const timerDisplay = document.getElementById("timerDisplay");
+    const taskStatus = document.getElementById("taskStatus");
+    const taskCard = document.getElementById("taskCard");
+    const taskTitle = document.getElementById("taskTitle");
+    const promptText = document.getElementById("promptText");
+    const answerAText = document.getElementById("answerAText");
+    const answerBText = document.getElementById("answerBText");
+    const voteForm = document.getElementById("voteForm");
+    const preferenceSelect = document.getElementById("preferenceSelect");
+    const rubricSelect = document.getElementById("rubricSelect");
+    const submitVoteBtn = document.getElementById("submitVoteBtn");
+    const uploadForm = document.getElementById("uploadForm");
+    const csvFileInput = document.getElementById("csvFileInput");
+    const uploadBtn = document.getElementById("uploadBtn");
+    const uploadStatus = document.getElementById("uploadStatus");
+
+    let currentTaskId = null;
+    let taskStartMs = null;
+    let timerInterval = null;
+
+    function startTimer() {
+      stopTimer();
+      taskStartMs = performance.now();
+      timerDisplay.textContent = "Time: 0.0s";
+      timerInterval = setInterval(() => {
+        const elapsed = (performance.now() - taskStartMs) / 1000;
+        timerDisplay.textContent = `Time: ${elapsed.toFixed(1)}s`;
+      }, 100);
+    }
+
+    function stopTimer() {
+      if (timerInterval !== null) {
+        clearInterval(timerInterval);
+        timerInterval = null;
+      }
+    }
+
+    function getElapsedSeconds() {
+      if (taskStartMs === null) return 0;
+      return Math.round(((performance.now() - taskStartMs) / 1000) * 100) / 100;
+    }
+
+    function setStatus(element, message, isError = false) {
+      element.textContent = message;
+      element.className = isError ? "status error" : "status success";
+    }
+
+    async function loadNextTask() {
+      const annotator = annotatorInput.value.trim();
+      if (!annotator) {
+        setStatus(taskStatus, "Please enter your annotator name first.", true);
+        return;
+      }
+
+      stopTimer();
+      taskStatus.textContent = "Loading next task...";
+      taskStatus.className = "status";
+
+      try {
+        const response = await fetch(`/next?annotator=${encodeURIComponent(annotator)}`);
+        if (response.status === 404) {
+          currentTaskId = null;
+          taskCard.classList.add("hidden");
+          timerDisplay.textContent = "Time: 0.0s";
+          setStatus(taskStatus, "All caught up! No remaining tasks for this annotator.");
+          return;
+        }
+        if (!response.ok) {
+          const err = await response.json();
+          setStatus(taskStatus, err.detail || "Failed to load task.", true);
+          return;
+        }
+
+        const task = await response.json();
+        currentTaskId = task.task_id;
+        taskTitle.textContent = `Task #${task.task_id}`;
+        promptText.textContent = task.prompt;
+        answerAText.textContent = task.answer_a;
+        answerBText.textContent = task.answer_b;
+
+        preferenceSelect.value = "";
+        rubricSelect.value = "";
+        taskCard.classList.remove("hidden");
+        taskStatus.textContent = "";
+        startTimer();
+      } catch (err) {
+        setStatus(taskStatus, `Network error: ${err.message}`, true);
+      }
+    }
+
+    async function handleVoteSubmit(event) {
+      event.preventDefault();
+      if (currentTaskId === null) return;
+
+      const annotator = annotatorInput.value.trim();
+      const preference = preferenceSelect.value;
+      const rubricScore = Number(rubricSelect.value);
+      const secondsSpent = getElapsedSeconds();
+
+      if (!annotator || !preference || !rubricScore) {
+        setStatus(taskStatus, "Please select a preference and rubric score.", true);
+        return;
+      }
+
+      submitVoteBtn.disabled = true;
+      try {
+        const response = await fetch("/vote", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            annotator,
+            task_id: currentTaskId,
+            preference,
+            rubric_score: rubricScore,
+            seconds_spent: secondsSpent,
+          }),
+        });
+
+        const payload = await response.json();
+        if (!response.ok) {
+          setStatus(taskStatus, payload.detail || "Vote rejected.", true);
+          return;
+        }
+
+        setStatus(taskStatus, `Vote recorded in ${secondsSpent.toFixed(1)}s. Loading next...`);
+        await loadNextTask();
+      } catch (err) {
+        setStatus(taskStatus, `Network error: ${err.message}`, true);
+      } finally {
+        submitVoteBtn.disabled = false;
+      }
+    }
+
+    async function handleUploadSubmit(event) {
+      event.preventDefault();
+      const file = csvFileInput.files[0];
+      if (!file) return;
+
+      uploadBtn.disabled = true;
+      setStatus(uploadStatus, "Uploading and generating answers...");
+      uploadStatus.className = "status";
+
+      const formData = new FormData();
+      formData.append("file", file);
+
+      try {
+        const response = await fetch("/upload", {
+          method: "POST",
+          body: formData,
+        });
+        const payload = await response.json();
+        if (!response.ok) {
+          setStatus(uploadStatus, payload.detail || "Upload failed.", true);
+          return;
+        }
+        const modeLabel = payload.mock_mode ? "mock mode" : "Gemini API";
+        setStatus(uploadStatus, `Created ${payload.created_count} tasks (${modeLabel}).`);
+        csvFileInput.value = "";
+      } catch (err) {
+        setStatus(uploadStatus, `Upload error: ${err.message}`, true);
+      } finally {
+        uploadBtn.disabled = false;
+      }
+    }
+
+    loadTaskBtn.addEventListener("click", loadNextTask);
+    voteForm.addEventListener("submit", handleVoteSubmit);
+    uploadForm.addEventListener("submit", handleUploadSubmit);
+  </script>
+</body>
+</html>

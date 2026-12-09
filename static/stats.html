@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EvalDesk Lite - Stats</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; max-width: 960px; margin: 24px auto; padding: 0 16px; color: #1f2937; background: #f9fafb; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 1px solid #e5e7eb; padding-bottom: 12px; }
+    nav a { margin-left: 14px; color: #2563eb; text-decoration: none; font-weight: 500; }
+    nav a:hover { text-decoration: underline; }
+    .card { background: #ffffff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #e5e7eb; }
+    th { background: #f3f4f6; font-weight: 600; }
+    .badge-fast { background: #fee2e2; color: #991b1b; padding: 2px 8px; border-radius: 999px; font-size: 0.85rem; font-weight: 600; }
+    .badge-ok { background: #d1fae5; color: #065f46; padding: 2px 8px; border-radius: 999px; font-size: 0.85rem; font-weight: 600; }
+    button { padding: 7px 12px; border: none; border-radius: 6px; background: #2563eb; color: #ffffff; font-weight: 600; cursor: pointer; }
+    button:hover { background: #1d4ed8; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1 style="margin: 0; font-size: 1.4rem;">EvalDesk Lite - Stats</h1>
+    <nav>
+      <a href="/">Vote</a>
+      <a href="/stats">Stats</a>
+      <a href="/export" download="evaldesk_export.jsonl">Export JSONL</a>
+    </nav>
+  </header>
+
+  <section class="card">
+    <div style="display: flex; justify-content: space-between; align-items: center;">
+      <h2 style="margin: 0; font-size: 1.1rem;">Overall Win Rates</h2>
+      <button id="refreshBtn" type="button">Refresh</button>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>Total Tasks</th>
+          <th>Gold Tasks</th>
+          <th>Total Votes</th>
+          <th>A Wins</th>
+          <th>B Wins</th>
+          <th>Ties</th>
+        </tr>
+      </thead>
+      <tbody id="overallBody">
+        <tr><td colspan="6">Loading...</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2 style="margin-top: 0; font-size: 1.1rem;">Annotators</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Annotator</th>
+          <th>Votes</th>
+          <th>Gold Accuracy</th>
+          <th>Avg Seconds / Vote</th>
+          <th>Speed Check</th>
+        </tr>
+      </thead>
+      <tbody id="annotatorsBody">
+        <tr><td colspan="5">Loading...</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2 style="margin-top: 0; font-size: 1.1rem;">Pairwise Agreement (Shared Tasks)</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Annotator A</th>
+          <th>Annotator B</th>
+          <th>Shared Tasks</th>
+          <th>Agreements</th>
+          <th>Agreement %</th>
+        </tr>
+      </thead>
+      <tbody id="agreementBody">
+        <tr><td colspan="5">Loading...</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <script>
+    const overallBody = document.getElementById("overallBody");
+    const annotatorsBody = document.getElementById("annotatorsBody");
+    const agreementBody = document.getElementById("agreementBody");
+    const refreshBtn = document.getElementById("refreshBtn");
+
+    function makeCell(text) {
+      const td = document.createElement("td");
+      td.textContent = text;
+      return td;
+    }
+
+    function renderEmptyRow(tbody, colSpan, message) {
+      tbody.innerHTML = "";
+      const tr = document.createElement("tr");
+      const td = makeCell(message);
+      td.colSpan = colSpan;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+    }
+
+    async function loadStats() {
+      try {
+        const response = await fetch("/api/stats");
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}`);
+        }
+        const data = await response.json();
+
+        const o = data.overall;
+        overallBody.innerHTML = "";
+        const overallRow = document.createElement("tr");
+        overallRow.appendChild(makeCell(String(o.total_tasks)));
+        overallRow.appendChild(makeCell(String(o.gold_tasks)));
+        overallRow.appendChild(makeCell(String(o.total_votes)));
+        overallRow.appendChild(makeCell(`${o.a_wins} (${o.a_win_rate_pct}%)`));
+        overallRow.appendChild(makeCell(`${o.b_wins} (${o.b_win_rate_pct}%)`));
+        overallRow.appendChild(makeCell(`${o.ties} (${o.tie_rate_pct}%)`));
+        overallBody.appendChild(overallRow);
+
+        if (data.annotators.length === 0) {
+          renderEmptyRow(annotatorsBody, 5, "No votes recorded yet.");
+        } else {
+          annotatorsBody.innerHTML = "";
+          for (const ann of data.annotators) {
+            const tr = document.createElement("tr");
+            tr.appendChild(makeCell(ann.annotator));
+            tr.appendChild(makeCell(String(ann.votes_count)));
+            const goldText = ann.gold_accuracy_pct === null
+              ? "N/A"
+              : `${ann.gold_accuracy_pct}% (${ann.gold_correct}/${ann.gold_total})`;
+            tr.appendChild(makeCell(goldText));
+            tr.appendChild(makeCell(`${ann.avg_seconds.toFixed(2)}s`));
+
+            const flagTd = document.createElement("td");
+            const badge = document.createElement("span");
+            badge.className = ann.too_fast ? "badge-fast" : "badge-ok";
+            badge.textContent = ann.too_fast ? "TOO FAST (< 3s)" : "OK";
+            flagTd.appendChild(badge);
+            tr.appendChild(flagTd);
+
+            annotatorsBody.appendChild(tr);
+          }
+        }
+
+        if (data.pairwise_agreement.length === 0) {
+          renderEmptyRow(agreementBody, 5, "No shared tasks between annotators yet.");
+        } else {
+          agreementBody.innerHTML = "";
+          for (const pair of data.pairwise_agreement) {
+            const tr = document.createElement("tr");
+            tr.appendChild(makeCell(pair.annotator_a));
+            tr.appendChild(makeCell(pair.annotator_b));
+            tr.appendChild(makeCell(String(pair.shared_tasks)));
+            tr.appendChild(makeCell(String(pair.agreements)));
+            tr.appendChild(makeCell(`${pair.agreement_pct}%`));
+            agreementBody.appendChild(tr);
+          }
+        }
+      } catch (err) {
+        renderEmptyRow(overallBody, 6, `Failed to load stats: ${err.message}`);
+      }
+    }
+
+    refreshBtn.addEventListener("click", loadStats);
+    loadStats();
+  </script>
+</body>
+</html>
