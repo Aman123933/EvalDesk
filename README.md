@@ -8,6 +8,7 @@ EvalDesk Lite is a minimal, easy-to-read human-evaluation tool for comparing pai
 - **Blind Annotation Queue (`GET /next`)**: Serves the next unvoted task for a given annotator without ever exposing `is_gold` or `gold_answer`.
 - **Validated Voting (`POST /vote`)**: Captures preference (`A`, `B`, `tie`), rubric score (`1`–`5`), and time spent (`seconds_spent`), rejecting invalid inputs (`422`) and duplicate votes (`409`).
 - **Metrics & Agreement (`GET /stats`)**: Computes overall A vs B win rates, per-annotator vote counts, gold accuracy, average seconds per vote, a `"too fast"` flag (`< 3.0s`), and pairwise percent agreement on shared tasks.
+  - Note: A `"tie"` vote on a gold task counts as incorrect toward gold accuracy.
 - **JSONL Export (`GET /export`)**: Exports non-gold tasks with prompt, answers, vote counts, and majority preference.
 
 ## How to Run Locally
